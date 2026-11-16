@@ -169,11 +169,8 @@ class AndroidTvAdbMediaPlayer(
     @property
     def source_list(self) -> list[str]:
         """Dynamically construct source list with hardware inputs and installed apps."""
-        sources: list[str] = []
-
         # 1. Hardware TV Inputs (HDMI, AV, Tuner, etc.)
-        for inp in self.coordinator.inputs:
-            sources.append(inp.label)
+        sources: list[str] = [inp.label for inp in self.coordinator.inputs]
 
         # 2. Installed applications
         if self.entry.options.get(CONF_INCLUDE_APPS_IN_SOURCES, DEFAULT_INCLUDE_APPS_IN_SOURCES):

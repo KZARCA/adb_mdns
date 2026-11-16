@@ -7,13 +7,13 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, EntityCategory
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import AndroidTvAdbCoordinator
-from .entity import AndroidTvAdbEntity
+from .entity import AndroidTvAdbEntity, get_entity_unique_id_prefix
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -49,7 +49,7 @@ class AndroidTvAdbUiAnimationsSwitch(AndroidTvAdbEntity, SwitchEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_ui_animations"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_ui_animations"
 
     @property
     def is_on(self) -> bool:
@@ -78,7 +78,7 @@ class AndroidTvAdbScreensaverSwitch(AndroidTvAdbEntity, SwitchEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_screensaver_enabled"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_screensaver_enabled"
 
     @property
     def is_on(self) -> bool:
@@ -102,7 +102,7 @@ class AndroidTvAdbHdmiCecAutoOffSwitch(AndroidTvAdbEntity, SwitchEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_hdmi_cec_auto_off"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_hdmi_cec_auto_off"
 
     @property
     def is_on(self) -> bool:
@@ -127,7 +127,7 @@ class AndroidTvAdbDebugLoggingSwitch(AndroidTvAdbEntity, SwitchEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_debug_logging"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_debug_logging"
 
     @property
     def is_on(self) -> bool:

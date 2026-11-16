@@ -4,10 +4,11 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from typing import Any
 
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import CONF_HOST, CONF_PORT, Platform
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 
 from .const import CONF_PRIVATE_KEY, DOMAIN
 from .coordinator import AndroidTvAdbCoordinator
@@ -26,6 +27,67 @@ PLATFORMS: list[Platform] = [
 ]
 
 type AndroidTvAdbConfigEntry = ConfigEntry[AndroidTvAdbCoordinator]
+
+
+async def async_migrate_entity_unique_ids(hass: HomeAssistant, entry: AndroidTvAdbConfigEntry) -> None:
+    """Migrate entity registry entries from legacy IP-based unique_ids to entry_id-based."""
+    if not isinstance(getattr(entry, "entry_id", None), str):
+        return
+
+    try:
+        from homeassistant.helpers import entity_registry as er
+
+        ent_reg = er.async_get(hass)
+        if not hasattr(ent_reg, "entities") or not hasattr(ent_reg.entities, "get_entries_for_config_entry_id"):
+            return
+
+        @callback
+        def _migrate_callback(entity_entry: er.RegistryEntry) -> dict[str, Any] | None:
+            old_uid = entity_entry.unique_id
+            if old_uid.startswith(f"{entry.entry_id}_"):
+                return None
+
+            if "_" in old_uid:
+                host = entry.data.get(CONF_HOST, "")
+                if host and old_uid.startswith(f"{host}_"):
+                    suffix = old_uid[len(host) + 1 :]
+                else:
+                    parts = old_uid.split("_", 1)
+                    suffix = parts[1]
+                new_uid = f"{entry.entry_id}_{suffix}"
+                _LOGGER.info(
+                    "Migrating entity %s unique_id from %s to %s",
+                    entity_entry.entity_id,
+                    old_uid,
+                    new_uid,
+                )
+                return {"new_unique_id": new_uid}
+            return None
+
+        await er.async_migrate_entries(hass, entry.entry_id, _migrate_callback)
+    except Exception as err:
+        _LOGGER.debug("Entity unique_id migration skipped or deferred: %s", err)
+
+
+@callback
+def async_migrate_device_identifiers(hass: HomeAssistant, entry: AndroidTvAdbConfigEntry) -> None:
+    """Ensure existing device registry entry is linked with entry.entry_id identifier."""
+    if not isinstance(getattr(entry, "entry_id", None), str):
+        return
+
+    try:
+        from homeassistant.helpers import device_registry as dr
+
+        dev_reg = dr.async_get(hass)
+        if hasattr(dr, "async_entries_for_config_entry"):
+            entries = dr.async_entries_for_config_entry(dev_reg, entry.entry_id)
+            for dev in entries:
+                new_ids = {(DOMAIN, entry.entry_id)}
+                if serial := (entry.data.get("serialno") or getattr(dev, "serial_number", None)):
+                    new_ids.add((DOMAIN, serial))
+                dev_reg.async_update_device(dev.id, merge_identifiers=new_ids)
+    except Exception as err:
+        _LOGGER.debug("Device registry identifier migration skipped or deferred: %s", err)
 
 
 async def async_setup_entry(hass: HomeAssistant, entry: AndroidTvAdbConfigEntry) -> bool:
@@ -48,6 +110,10 @@ async def async_setup_entry(hass: HomeAssistant, entry: AndroidTvAdbConfigEntry)
 
     entry.runtime_data = coordinator
     hass.data[DOMAIN][entry.entry_id] = coordinator
+
+    # Migrate legacy unique_ids and device registry identifiers
+    await async_migrate_entity_unique_ids(hass, entry)
+    async_migrate_device_identifiers(hass, entry)
 
     # Forward setup to all entity platforms
     await hass.config_entries.async_forward_entry_setups(entry, PLATFORMS)

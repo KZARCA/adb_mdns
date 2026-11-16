@@ -51,10 +51,8 @@ Click the one-click button below to open this repository directly inside HACS:
 4. Select **Pair device with pairing code** (keep this dialog open on your TV screen).
 
 ### 3️⃣ Pair in Home Assistant
-1. In Home Assistant, go to **Settings** ➔ **Devices & Services** ➔ **Add Integration**.
-2. Search for and select **ADB mDNS - Android Debug Bridge**.
-3. Enter your TV's IP address. Home Assistant will automatically detect the active mDNS ports for you.
-4. Enter the 6-digit PIN shown on your TV screen (and verify the pre-filled pairing port) to complete pairing!
+1. Home Assistant will automatically discover your Android TV on the network! Click **Configure** on the discovered notification banner (or navigate to **Settings** ➔ **Devices & Services** ➔ **Add Integration** ➔ **ADB mDNS**).
+2. Enter the 6-digit PIN shown on your TV screen (pairing and connect ports are automatically resolved via mDNS) to complete setup!
 
 > [!TIP]
 > **Need detailed step-by-step instructions?**  

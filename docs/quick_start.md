@@ -47,15 +47,13 @@ This guide walks you through pairing your Android TV, Google TV, or Android 11+ 
 ---
 
 ### Step 4: Add the Integration in Home Assistant
-1. In Home Assistant, navigate to **Settings** ➔ **Devices & Services** ➔ **Add Integration**.
-2. Search for and select **ADB mDNS - Android Debug Bridge**.
-3. **Step 1 (Target Device):** Enter the TV's IP address (e.g., `192.168.50.10`) or paste the `IP address & Port` line from the dialog, then click **Submit**.
-4. Home Assistant will query mDNS for your TV's live pairing port and connect port.
-5. **Step 2 (Pairing Code & Ports):**
+1. **Auto-Discovery:** Home Assistant will automatically detect your Android TV on the network! Click **Configure** on the discovered integration card.
+   *(Or manual setup: navigate to **Settings** ➔ **Devices & Services** ➔ **Add Integration** ➔ **ADB mDNS** ➔ enter the TV's IP address).*
+2. **Pairing Code & Ports:**
    - **PIN:** Enter the 6-digit PIN displayed on your TV screen (e.g., `123456`).
    - **Pairing Port:** Pre-filled automatically via mDNS (confirm it matches the port on your TV dialog, or type it if across subnets/VLANs).
    - **Connect Port:** Pre-filled automatically via mDNS (or left optional).
-6. Click **Submit**.
+3. Click **Submit**.
 
 ---
 

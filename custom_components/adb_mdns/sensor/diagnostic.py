@@ -11,14 +11,13 @@ from homeassistant.components.sensor import (
 )
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import (
-    CONF_HOST,
     PERCENTAGE,
     EntityCategory,
     UnitOfInformation,
     UnitOfTemperature,
 )
 
-from ..entity import AndroidTvAdbEntity
+from ..entity import AndroidTvAdbEntity, get_entity_unique_id_prefix
 
 if TYPE_CHECKING:
     from ..coordinator import AndroidTvAdbCoordinator
@@ -37,7 +36,7 @@ class AndroidTvAdbTemperatureSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_temperature"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_temperature"
 
     @property
     def native_value(self) -> float | None:
@@ -66,7 +65,7 @@ class AndroidTvAdbMemoryUsageSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_memory_usage"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_memory_usage"
 
     @property
     def native_value(self) -> float | None:
@@ -88,7 +87,7 @@ class AndroidTvAdbMemoryAvailableSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_memory_available"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_memory_available"
 
     @property
     def native_value(self) -> float | None:
@@ -110,7 +109,7 @@ class AndroidTvAdbStorageAvailableSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_storage_available"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_storage_available"
 
     @property
     def native_value(self) -> float | None:
@@ -131,7 +130,7 @@ class AndroidTvAdbCpuLoadSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_cpu_load"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_cpu_load"
 
     @property
     def native_value(self) -> float | None:
@@ -152,7 +151,7 @@ class AndroidTvAdbOpenAppsSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_open_apps"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_open_apps"
 
     @property
     def native_value(self) -> int:
@@ -179,7 +178,7 @@ class AndroidTvAdbBluetoothDevicesSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_bluetooth_devices"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_bluetooth_devices"
 
     @property
     def native_value(self) -> int:
@@ -209,7 +208,7 @@ class AndroidTvAdbLastWakeReasonSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_last_wake_reason"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_last_wake_reason"
 
     @property
     def native_value(self) -> str | None:
@@ -234,7 +233,7 @@ class AndroidTvAdbLastSleepReasonSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_last_sleep_reason"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_last_sleep_reason"
 
     @property
     def native_value(self) -> str | None:

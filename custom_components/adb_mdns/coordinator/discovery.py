@@ -10,7 +10,8 @@ from typing import TYPE_CHECKING, Any
 from homeassistant.components import zeroconf
 from zeroconf.asyncio import AsyncServiceBrowser
 
-from ..const import CONF_PORT
+from ..const import CONF_HOST, CONF_PORT, CONF_SERIALNO
+from ..flow_helpers import parse_serial_from_mdns_name
 
 if TYPE_CHECKING:
     from . import AndroidTvAdbCoordinator
@@ -74,36 +75,91 @@ class CoordinatorDiscoveryMixin:
         found_port: list[int],
         event: asyncio.Event,
     ) -> None:
-        """Inspect discovered service info to match host IP."""
+        """Inspect discovered service info to match host IP or hardware serial."""
         try:
             info = await aiozc.async_get_service_info(service_type, name, timeout=2000)
             if info and info.parsed_addresses():
+                my_serial = self.device_properties.get("serialno") or self.entry.data.get(CONF_SERIALNO)
+                svc_serial = parse_serial_from_mdns_name(name)
+                is_match = False
+                matched_ip = self.host
                 for ip in info.parsed_addresses():
-                    if ip == self.host and info.port:
-                        found_port.append(info.port)
-                        event.set()
-                        return
+                    if ip == self.host:
+                        is_match = True
+                        matched_ip = ip
+                        break
+                    if my_serial and svc_serial and my_serial == svc_serial:
+                        is_match = True
+                        matched_ip = ip
+                        break
+                if is_match and info.port:
+                    if matched_ip != self.host:
+                        _LOGGER.info(
+                            "mDNS discovered %s changed IP address from %s to %s",
+                            self.entry.title,
+                            self.host,
+                            matched_ip,
+                        )
+                        self.host = matched_ip
+                        self.client.host = matched_ip
+                        new_data = {**self.entry.data, CONF_HOST: matched_ip}
+                        if svc_serial and not self.entry.data.get(CONF_SERIALNO):
+                            new_data[CONF_SERIALNO] = svc_serial
+                        self.hass.config_entries.async_update_entry(self.entry, data=new_data)
+                    found_port.append(info.port)
+                    event.set()
         except Exception as err:
             _LOGGER.debug("Error checking service %s: %s", name, err)
 
     async def _handle_zeroconf_update(
         self: AndroidTvAdbCoordinator, aiozc: Any, service_type: str, name: str
     ) -> None:
-        """Handle incoming Zeroconf record update."""
+        """Handle incoming Zeroconf record update for dynamic IP/port tracking."""
         try:
             info = await aiozc.async_get_service_info(service_type, name, timeout=2000)
             if info and info.parsed_addresses():
+                my_serial = self.device_properties.get("serialno") or self.entry.data.get(CONF_SERIALNO)
+                svc_serial = parse_serial_from_mdns_name(name)
+                is_match = False
+                matched_ip = self.host
                 for ip in info.parsed_addresses():
-                    if ip == self.host and info.port:
-                        if self.client.port != info.port:
-                            _LOGGER.info("mDNS updated TLS connect port for %s to %s", self.host, info.port)
-                            self.client.update_port(info.port)
-                            self.hass.config_entries.async_update_entry(
-                                self.entry,
-                                data={**self.entry.data, CONF_PORT: info.port},
-                            )
-                            await self.client.disconnect()
-                            await self.async_request_refresh()
+                    if ip == self.host:
+                        is_match = True
+                        matched_ip = ip
                         break
+                    if my_serial and svc_serial and my_serial == svc_serial:
+                        is_match = True
+                        matched_ip = ip
+                        break
+
+                if is_match and info.port:
+                    ip_changed = matched_ip != self.host
+                    port_changed = self.client.port != info.port
+                    if ip_changed or port_changed:
+                        if ip_changed:
+                            _LOGGER.info(
+                                "mDNS updated IP address for %s from %s to %s",
+                                self.entry.title,
+                                self.host,
+                                matched_ip,
+                            )
+                            self.host = matched_ip
+                            self.client.host = matched_ip
+                        if port_changed:
+                            _LOGGER.info(
+                                "mDNS updated TLS connect port for %s to %s",
+                                self.host,
+                                info.port,
+                            )
+                            self.client.update_port(info.port)
+
+                        new_data = {**self.entry.data, CONF_HOST: matched_ip, CONF_PORT: info.port}
+                        if svc_serial and not self.entry.data.get(CONF_SERIALNO):
+                            new_data[CONF_SERIALNO] = svc_serial
+                        self.hass.config_entries.async_update_entry(self.entry, data=new_data)
+                        if svc_serial and self.entry.unique_id != svc_serial:
+                            self.hass.config_entries.async_update_entry(self.entry, unique_id=svc_serial)
+                        await self.client.disconnect()
+                        await self.async_request_refresh()
         except Exception as err:
             _LOGGER.debug("Error processing zeroconf update: %s", err)

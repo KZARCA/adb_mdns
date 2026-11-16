@@ -8,6 +8,7 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.media_player import MediaPlayerState
+from homeassistant.exceptions import ConfigEntryAuthFailed
 from homeassistant.helpers.update_coordinator import UpdateFailed
 from homeassistant.util import dt as dt_util
 
@@ -81,7 +82,7 @@ class CoordinatorPollerMixin:
                 else:
                     raise UpdateFailed(f"Device offline or unreachable at {self.host}:{self.client.port}") from err
             except AdbAuthError as err:
-                raise UpdateFailed("Device rejected connection - pairing may have been revoked") from err
+                raise ConfigEntryAuthFailed("Device rejected connection: pairing may have been revoked or expired") from err
 
         # Deferred device properties check
         if not self.device_properties.get("sw_version") or not self.device_properties.get("model"):

@@ -7,13 +7,13 @@ from typing import Any
 
 from homeassistant.components.sensor import SensorEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, EntityCategory
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from ..const import DOMAIN
 from ..coordinator import AndroidTvAdbCoordinator
-from ..entity import AndroidTvAdbEntity
+from ..entity import AndroidTvAdbEntity, get_entity_unique_id_prefix
 from ..tv import app_icon
 from .diagnostic import (
     AndroidTvAdbBluetoothDevicesSensor,
@@ -80,7 +80,7 @@ class AndroidTvAdbCurrentAppSensor(AndroidTvAdbEntity, SensorEntity):
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         """Initialize the current app sensor."""
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_current_app"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_current_app"
 
     @property
     def icon(self) -> str:
@@ -113,7 +113,7 @@ class AndroidTvAdbHdmiInputSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_hdmi_input"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_hdmi_input"
 
     @property
     def entity_registry_enabled_default(self) -> bool:
@@ -144,7 +144,7 @@ class AndroidTvAdbAudioOutputSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_audio_output"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_audio_output"
 
     @property
     def native_value(self) -> str | None:
@@ -163,7 +163,7 @@ class AndroidTvAdbSessionStatusSensor(AndroidTvAdbEntity, SensorEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_session_status"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_session_status"
 
     @property
     def native_value(self) -> str:

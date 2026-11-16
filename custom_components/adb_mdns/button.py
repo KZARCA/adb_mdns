@@ -6,13 +6,13 @@ import logging
 
 from homeassistant.components.button import ButtonDeviceClass, ButtonEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST, EntityCategory
+from homeassistant.const import EntityCategory
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
 from .const import DOMAIN
 from .coordinator import AndroidTvAdbCoordinator
-from .entity import AndroidTvAdbEntity
+from .entity import AndroidTvAdbEntity, get_entity_unique_id_prefix
 
 _LOGGER = logging.getLogger(__name__)
 
@@ -47,7 +47,7 @@ class AndroidTvAdbRestartButton(AndroidTvAdbEntity, ButtonEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_restart_button"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_restart_button"
 
     async def async_press(self) -> None:
         await self.coordinator.async_reboot()
@@ -63,7 +63,7 @@ class AndroidTvAdbTrimCachesButton(AndroidTvAdbEntity, ButtonEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_trim_caches_button"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_trim_caches_button"
 
     async def async_press(self) -> None:
         await self.coordinator.async_trim_caches()
@@ -78,7 +78,7 @@ class AndroidTvAdbScreensaverButton(AndroidTvAdbEntity, ButtonEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_start_screensaver_button"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_start_screensaver_button"
 
     async def async_press(self) -> None:
         await self.coordinator.async_start_screensaver()
@@ -93,7 +93,7 @@ class AndroidTvAdbPairBluetoothButton(AndroidTvAdbEntity, ButtonEntity):
 
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_pair_bluetooth_button"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_pair_bluetooth_button"
 
     async def async_press(self) -> None:
         await self.coordinator.async_pair_bluetooth()

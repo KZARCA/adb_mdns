@@ -13,7 +13,6 @@ from homeassistant.components.media_player import (
     MediaPlayerState,
 )
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -28,7 +27,7 @@ from ..const import (
     DOMAIN,
 )
 from ..coordinator import AndroidTvAdbCoordinator
-from ..entity import AndroidTvAdbEntity
+from ..entity import AndroidTvAdbEntity, get_entity_unique_id_prefix
 from ..tv import (
     APPS,
     app_name,
@@ -85,7 +84,7 @@ class AndroidTvAdbMediaPlayer(
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         """Initialize the media player entity."""
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_media_player"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_media_player"
         self._last_image_data: bytes | None = None
 
     @property

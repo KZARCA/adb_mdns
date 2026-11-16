@@ -53,6 +53,9 @@ class CoordinatorRegistryMixin:
                 title=dev_name,
                 data={**self.entry.data, **self.device_properties},
             )
+            if ser and self.entry.unique_id != ser:
+                _LOGGER.info("Upgrading config entry %s unique_id to hardware serial %s", self.entry.title, ser)
+                self.hass.config_entries.async_update_entry(self.entry, unique_id=ser)
             # Live device registry update
             self.async_update_device_registry()
         except Exception as err:
@@ -66,11 +69,17 @@ class CoordinatorRegistryMixin:
 
             dev_reg = dr.async_get(self.hass)
             device = None
+            prefix = self.entry.entry_id if isinstance(getattr(self.entry, "entry_id", None), str) else self.host
             if hasattr(dr, "async_entries_for_config_entry") and getattr(self.entry, "entry_id", None):
                 entries = dr.async_entries_for_config_entry(dev_reg, self.entry.entry_id)
-                device = next((d for d in entries if (DOMAIN, self.host) in d.identifiers), entries[0] if entries else None)
+                device = next(
+                    (d for d in entries if (DOMAIN, prefix) in d.identifiers or (DOMAIN, self.host) in d.identifiers),
+                    entries[0] if entries else None,
+                )
             elif hasattr(dev_reg, "async_get_device"):
-                device = dev_reg.async_get_device(identifiers={(DOMAIN, self.host)})
+                device = dev_reg.async_get_device(identifiers={(DOMAIN, prefix)}) or dev_reg.async_get_device(
+                    identifiers={(DOMAIN, self.host)}
+                )
             if device:
                 props = self.device_properties
                 updates: dict[str, Any] = {}
@@ -84,6 +93,7 @@ class CoordinatorRegistryMixin:
                     updates["sw_version"] = props["sw_version"]
                 if props.get("serialno") and props["serialno"] != device.serial_number:
                     updates["serial_number"] = props["serialno"]
+                    updates["merge_identifiers"] = {(DOMAIN, prefix), (DOMAIN, props["serialno"])}
                 if props.get("mac"):
                     clean_mac = props["mac"].replace("-", ":").lower()
                     connections = set(device.connections)

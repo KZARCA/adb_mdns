@@ -9,7 +9,6 @@ from typing import Any
 
 from homeassistant.components.remote import RemoteEntity
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import CONF_HOST
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
 
@@ -21,7 +20,7 @@ from .const import (
     DOMAIN,
 )
 from .coordinator import AndroidTvAdbCoordinator
-from .entity import AndroidTvAdbEntity
+from .entity import AndroidTvAdbEntity, get_entity_unique_id_prefix
 from .tv import resolve_key
 
 _LOGGER = logging.getLogger(__name__)
@@ -52,7 +51,7 @@ class AndroidTvAdbRemote(AndroidTvAdbEntity, RemoteEntity):
     def __init__(self, coordinator: AndroidTvAdbCoordinator, entry: ConfigEntry) -> None:
         """Initialize the remote entity."""
         super().__init__(coordinator, entry)
-        self._attr_unique_id = f"{entry.data[CONF_HOST]}_remote"
+        self._attr_unique_id = f"{get_entity_unique_id_prefix(entry)}_remote"
 
     @property
     def is_on(self) -> bool:

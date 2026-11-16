@@ -11,6 +11,16 @@ from .const import DOMAIN
 from .coordinator import AndroidTvAdbCoordinator
 
 
+def get_entity_unique_id_prefix(entry: ConfigEntry) -> str:
+    """Return stable unique_id prefix: entry.entry_id in production, falling back safely for mock tests."""
+    entry_id = getattr(entry, "entry_id", None)
+    if isinstance(entry_id, str) and entry_id:
+        return entry_id
+    if hasattr(entry, "data") and isinstance(entry.data, dict) and entry.data.get(CONF_HOST):
+        return str(entry.data[CONF_HOST])
+    return "adb_tv"
+
+
 class AndroidTvAdbEntity(CoordinatorEntity[AndroidTvAdbCoordinator]):
     """Base entity representation for Android TV ADB."""
 
@@ -35,8 +45,13 @@ class AndroidTvAdbEntity(CoordinatorEntity[AndroidTvAdbCoordinator]):
         sw_version = props.get("sw_version") or None
         serial_number = props.get("serialno") or None
 
+        prefix = get_entity_unique_id_prefix(self.entry)
+        identifiers = {(DOMAIN, prefix)}
+        if serial_number:
+            identifiers.add((DOMAIN, serial_number))
+
         info = DeviceInfo(
-            identifiers={(DOMAIN, self.entry.data[CONF_HOST])},
+            identifiers=identifiers,
             name=name,
             manufacturer=manufacturer,
             model=model,

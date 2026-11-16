@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import logging
 from typing import Any
 
@@ -11,11 +12,13 @@ from homeassistant import config_entries
 from homeassistant.const import CONF_HOST, CONF_NAME, CONF_PORT
 from homeassistant.core import callback
 from homeassistant.data_entry_flow import FlowResult
+from homeassistant.helpers.service_info.zeroconf import ZeroconfServiceInfo
 
 from .const import (
     CONF_PAIRING_PORT,
     CONF_PIN,
     CONF_PRIVATE_KEY,
+    CONF_SERIALNO,
     DEFAULT_NAME,
     DOMAIN,
 )
@@ -23,13 +26,25 @@ from .core import (
     generate_keypair,
     pair_device,
 )
-from .flow_helpers import async_discover_mdns_ports
+from .flow_helpers import async_discover_mdns_ports, parse_serial_from_mdns_name
 from .options_flow import AndroidTvAdbOptionsFlowHandler
 
 _LOGGER = logging.getLogger(__name__)
 
 MDNS_CONNECT_TYPE = "_adb-tls-connect._tcp.local."
 MDNS_PAIRING_TYPE = "_adb-tls-pairing._tcp.local."
+
+
+def _is_ip_address(value: str | None) -> bool:
+    """Check if a string represents an IP address."""
+    if not value:
+        return False
+    try:
+        ipaddress.ip_address(value)
+        return True
+    except ValueError:
+        return False
+
 
 
 class AndroidTvAdbConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
@@ -41,6 +56,7 @@ class AndroidTvAdbConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
         self.host: str | None = None
         self.connect_port: int = 0
         self.pairing_port: int = 0
+        self.serialno: str | None = None
         self.device_name: str = DEFAULT_NAME
         self.manufacturer: str = "Google"
         self.model: str = "Android TV"
@@ -53,6 +69,100 @@ class AndroidTvAdbConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
     ) -> config_entries.OptionsFlow:
         """Create the options flow."""
         return AndroidTvAdbOptionsFlowHandler(config_entry)
+
+    async def async_step_zeroconf(
+        self, discovery_info: ZeroconfServiceInfo
+    ) -> FlowResult:
+        """Handle Zeroconf auto-discovery for Android TV ADB."""
+        host = discovery_info.host
+        port = discovery_info.port
+        service_type = discovery_info.type or ""
+        service_name = discovery_info.name or ""
+
+        if not host:
+            return self.async_abort(reason="cannot_connect")
+
+        serial = parse_serial_from_mdns_name(service_name)
+        _LOGGER.debug(
+            "Discovered Zeroconf service: host=%s, port=%s, type=%s, name=%s, serial=%s",
+            host,
+            port,
+            service_type,
+            service_name,
+            serial,
+        )
+
+        # Check existing entries for serial or IP match
+        for entry in self._async_current_entries():
+            entry_serial = entry.data.get(CONF_SERIALNO) or (
+                entry.unique_id if entry.unique_id and not _is_ip_address(entry.unique_id) else None
+            )
+            entry_host = entry.data.get(CONF_HOST)
+
+            match = bool((serial and entry_serial and serial == entry_serial) or (entry_host == host))
+
+            if match:
+                # Device is already configured - update host, port, or serial if changed
+                new_data = dict(entry.data)
+                needs_update = False
+
+                if entry_host != host:
+                    new_data[CONF_HOST] = host
+                    needs_update = True
+                    _LOGGER.info(
+                        "Updating host IP for %s from %s to %s via Zeroconf",
+                        entry.title,
+                        entry_host,
+                        host,
+                    )
+
+                if "connect" in service_type.lower() and port and entry.data.get(CONF_PORT) != port:
+                    new_data[CONF_PORT] = port
+                    needs_update = True
+                    _LOGGER.info(
+                        "Updating TLS connect port for %s from %s to %s via Zeroconf",
+                        entry.title,
+                        entry.data.get(CONF_PORT),
+                        port,
+                    )
+
+                if serial and not entry.data.get(CONF_SERIALNO):
+                    new_data[CONF_SERIALNO] = serial
+                    needs_update = True
+
+                if serial and entry.unique_id != serial:
+                    self.hass.config_entries.async_update_entry(entry, unique_id=serial)
+
+                if needs_update:
+                    self.hass.config_entries.async_update_entry(entry, data=new_data)
+                    self.hass.async_create_task(self.hass.config_entries.async_reload(entry.entry_id))
+
+                return self.async_abort(reason="already_configured")
+
+        # New device discovery:
+        # Set unique_id based on serial if available, otherwise host
+        unique_id = serial or host
+        await self.async_set_unique_id(unique_id)
+        self._abort_if_unique_id_configured(updates={CONF_HOST: host})
+
+        self.host = host
+        if serial:
+            self.serialno = serial
+        if "pairing" in service_type.lower() and port:
+            self.pairing_port = port
+        elif "connect" in service_type.lower() and port:
+            self.connect_port = port
+
+        self.context = {
+            **self.context,
+            "title_placeholders": {
+                "name": f"Android TV ({serial or host})",
+                "host": host,
+            },
+        }
+
+        return await self.async_step_pair()
+
 
     async def _async_discover_mdns_ports(self, timeout: float = 3.0) -> None:
         """Query mDNS for both _adb-tls-connect and _adb-tls-pairing ports for self.host."""
@@ -235,14 +345,19 @@ class AndroidTvAdbConfigFlow(config_entries.ConfigFlow, domain=DOMAIN):
                             connect_port = self.connect_port
 
                         title = f"Android TV ({self.host})"
+                        if self.serialno:
+                            await self.async_set_unique_id(self.serialno, raise_on_progress=False)
+                        entry_data = {
+                            CONF_HOST: self.host,
+                            CONF_PORT: connect_port,
+                            CONF_PRIVATE_KEY: pem,
+                            CONF_NAME: title,
+                        }
+                        if self.serialno:
+                            entry_data[CONF_SERIALNO] = self.serialno
                         return self.async_create_entry(
                             title=title,
-                            data={
-                                CONF_HOST: self.host,
-                                CONF_PORT: connect_port,
-                                CONF_PRIVATE_KEY: pem,
-                                CONF_NAME: title,
-                            },
+                            data=entry_data,
                         )
 
                 except ValueError as err:

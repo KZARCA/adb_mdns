@@ -19,6 +19,21 @@ from .const import (
 _LOGGER = logging.getLogger(__name__)
 
 
+def parse_serial_from_mdns_name(name: str) -> str | None:
+    """Extract Android device serial from mDNS service instance name."""
+    if not name:
+        return None
+    base = name.split("._adb-")[0].split("._tcp")[0].split(".")[0]
+    if base.startswith("adb-"):
+        content = base[4:]
+        parts = content.rsplit("-", 1)
+        if len(parts) == 2 and 5 <= len(parts[1]) <= 8:
+            return parts[0]
+        return content
+    return None
+
+
+
 async def async_discover_mdns_ports(
     hass: HomeAssistant,
     host: str,

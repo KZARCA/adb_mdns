@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import inspect
 import logging
 import time
@@ -72,7 +73,14 @@ class CoordinatorLifecycleMixin:
             now = time.time()
             self._last_health_time = now
             self._last_screencap_time = now
-            self.hass.async_create_task(self._async_initial_background_load())
+            if hasattr(self.entry, "async_create_background_task"):
+                self._initial_load_task = self.entry.async_create_background_task(
+                    self.hass,
+                    self._async_initial_background_load(),
+                    name=f"{self.entry.title}_initial_load",
+                )
+            else:
+                self._initial_load_task = self.hass.async_create_task(self._async_initial_background_load())
         except Exception as err:
             _LOGGER.debug("Initial setup connection deferred: %s", err)
 
@@ -101,7 +109,15 @@ class CoordinatorLifecycleMixin:
             _LOGGER.debug("Could not attach zeroconf listener: %s", err)
 
     async def async_unload(self: AndroidTvAdbCoordinator) -> None:
-        """Cancel background browser and disconnect client."""
+        """Cancel background tasks, browser, and disconnect client."""
+        if self._initial_load_task and not self._initial_load_task.done():
+            self._initial_load_task.cancel()
+            try:
+                await self._initial_load_task
+            except (asyncio.CancelledError, Exception):
+                pass
+            self._initial_load_task = None
+
         if self._browser:
             try:
                 await self._browser.async_cancel()

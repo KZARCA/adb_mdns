@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 from datetime import timedelta
 from typing import Any
@@ -70,6 +71,7 @@ class AndroidTvAdbCoordinator(
         self.client = client
         self.host = entry.data[CONF_HOST]
         self._browser: AsyncServiceBrowser | None = None
+        self._initial_load_task: asyncio.Task[None] | None = None
         self.max_volume: float = 15.0
         self.installed_apps: list[str] = []
         self.running_apps: list[str] = []

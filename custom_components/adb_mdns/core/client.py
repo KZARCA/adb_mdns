@@ -48,6 +48,7 @@ class AndroidTvAdbClient:
         self._streams: dict[int, _AdbStream] = {}
         self._next_stream_id = 1
         self._write_lock = asyncio.Lock()
+        self._connect_lock = asyncio.Lock()
         self._connected = False
         self._max_payload = MAX_PAYLOAD
         self._ssl_ctx: ssl.SSLContext | None = None
@@ -74,56 +75,62 @@ class AndroidTvAdbClient:
 
     async def connect(self, timeout: float = 10.0) -> None:
         """Connect to the device, execute STLS upgrade and complete ADB handshake."""
-        if self.is_connected:
-            return
+        async with self._connect_lock:
+            if self.is_connected:
+                return
 
-        await self.disconnect()
+            await self._disconnect_locked()
 
-        _LOGGER.debug("Connecting to %s:%s", self.host, self.port)
-        try:
-            connect_coro = asyncio.open_connection(self.host, self.port)
-            self._reader, self._writer = await asyncio.wait_for(connect_coro, timeout=timeout)
-        except Exception as err:
-            raise AdbConnectionError(f"Failed to connect to {self.host}:{self.port}: {err}") from err
+            _LOGGER.debug("Connecting to %s:%s", self.host, self.port)
+            try:
+                connect_coro = asyncio.open_connection(self.host, self.port)
+                self._reader, self._writer = await asyncio.wait_for(connect_coro, timeout=timeout)
+            except Exception as err:
+                raise AdbConnectionError(f"Failed to connect to {self.host}:{self.port}: {err}") from err
 
-        try:
-            # 1. Send plain initial CNXN packet
-            await self._send_packet(CNXN, A_VERSION, MAX_PAYLOAD, b"host::\x00")
-            # 2. Expect STLS packet
-            msg = await self._read_direct_packet(timeout=timeout)
-            if msg.cmd == STLS:
-                _LOGGER.debug("Received STLS negotiation from %s:%s, upgrading to TLS 1.3", self.host, self.port)
-                await self._send_packet(STLS, msg.arg0, 0, b"")
-                if self._ssl_ctx is None:
-                    loop = asyncio.get_running_loop()
-                    self._ssl_ctx = await loop.run_in_executor(None, self._build_ssl_context)
-                await self._writer.start_tls(self._ssl_ctx)
-                try:
-                    msg = await self._read_direct_packet(timeout=4.0)
-                except (TimeoutError, AdbTimeoutError):
-                    _LOGGER.debug("Re-sending CNXN over active TLS channel")
-                    await self._send_packet(CNXN, A_VERSION, MAX_PAYLOAD, b"host::\x00")
-                    msg = await self._read_direct_packet(timeout=timeout)
+            try:
+                # 1. Send plain initial CNXN packet
+                await self._send_packet(CNXN, A_VERSION, MAX_PAYLOAD, b"host::\x00")
+                # 2. Expect STLS packet
+                msg = await self._read_direct_packet(timeout=timeout)
+                if msg.cmd == STLS:
+                    _LOGGER.debug("Received STLS negotiation from %s:%s, upgrading to TLS 1.3", self.host, self.port)
+                    await self._send_packet(STLS, msg.arg0, 0, b"")
+                    if self._ssl_ctx is None:
+                        loop = asyncio.get_running_loop()
+                        self._ssl_ctx = await loop.run_in_executor(None, self._build_ssl_context)
+                    await self._writer.start_tls(self._ssl_ctx)
+                    try:
+                        msg = await self._read_direct_packet(timeout=4.0)
+                    except (TimeoutError, AdbTimeoutError):
+                        _LOGGER.debug("Re-sending CNXN over active TLS channel")
+                        await self._send_packet(CNXN, A_VERSION, MAX_PAYLOAD, b"host::\x00")
+                        msg = await self._read_direct_packet(timeout=timeout)
 
-            if msg.cmd == AUTH:
-                raise AdbAuthError("Device rejected connection: not paired with this key")
-            if msg.cmd != CNXN:
-                raise AdbConnectionError(f"Expected CNXN response, got {msg.cmd_name}")
+                if msg.cmd == AUTH:
+                    raise AdbAuthError("Device rejected connection: not paired with this key")
+                if msg.cmd != CNXN:
+                    raise AdbConnectionError(f"Expected CNXN response, got {msg.cmd_name}")
 
-            self._max_payload = max(4096, min(msg.arg1, MAX_PAYLOAD))
-            self._connected = True
-            self._last_heard = time.time()
-            _LOGGER.info(
-                "ADB connection established to %s:%s (max_payload=%s)", self.host, self.port, self._max_payload
-            )
-            self._reader_task = asyncio.create_task(self._reader_loop())
+                self._max_payload = max(4096, min(msg.arg1, MAX_PAYLOAD))
+                self._connected = True
+                self._last_heard = time.time()
+                _LOGGER.info(
+                    "ADB connection established to %s:%s (max_payload=%s)", self.host, self.port, self._max_payload
+                )
+                self._reader_task = asyncio.create_task(self._reader_loop())
 
-        except Exception:
-            await self.disconnect()
-            raise
+            except Exception:
+                await self._disconnect_locked()
+                raise
 
     async def disconnect(self) -> None:
         """Close connection and clean up active streams."""
+        async with self._connect_lock:
+            await self._disconnect_locked()
+
+    async def _disconnect_locked(self) -> None:
+        """Internal disconnect assuming self._connect_lock is held or during reader cleanup."""
         self._connected = False
         if self._reader_task and not self._reader_task.done():
             self._reader_task.cancel()
@@ -142,8 +149,8 @@ class AndroidTvAdbClient:
         self._reader = None
         self._writer = None
 
-        for stream in self._streams.values():
-            stream.done.set()
+        for stream in list(self._streams.values()):
+            stream.close()
         self._streams.clear()
 
     async def _send_packet(self, cmd: int, arg0: int, arg1: int, data: bytes = b"") -> None:
@@ -204,7 +211,7 @@ class AndroidTvAdbClient:
                     if stream.remote_id is not None:
                         await self._send_packet(OKAY, stream.local_id, stream.remote_id, b"")
                 elif cmd == CLSE:
-                    stream.done.set()
+                    stream.close()
                     if stream.remote_id is not None:
                         try:
                             await self._send_packet(CLSE, stream.local_id, stream.remote_id, b"")
@@ -218,8 +225,9 @@ class AndroidTvAdbClient:
             _LOGGER.debug("Reader loop ended for %s:%s: %s", self.host, self.port, err)
         finally:
             self._connected = False
-            for s in self._streams.values():
-                s.done.set()
+            for s in list(self._streams.values()):
+                s.close()
+            self._streams.clear()
 
     async def _open_service_stream(self, destination: str, timeout: float = 12.0) -> _AdbStream:
         """Open an ADB stream to a named service (e.g. 'shell:<cmd>' or 'exec:<cmd>')."""
@@ -251,16 +259,25 @@ class AndroidTvAdbClient:
         """Accumulate output from an opened stream until CLSE or done."""
         try:
             output = bytearray()
-            while not stream.done.is_set() or not stream.queue.empty():
+            while True:
                 try:
                     chunk = await asyncio.wait_for(stream.queue.get(), timeout=timeout)
+                    if chunk is None:
+                        # End of stream (CLSE received or stream closed)
+                        break
                     output.extend(chunk)
-                except TimeoutError:
+                except TimeoutError as err:
                     if stream.done.is_set():
                         break
-                    raise AdbTimeoutError("Timed out waiting for stream output")
+                    if stream.remote_id is not None:
+                        try:
+                            await self._send_packet(CLSE, stream.local_id, stream.remote_id, b"")
+                        except Exception:
+                            pass
+                    raise AdbTimeoutError("Timed out waiting for stream output") from err
             return bytes(output)
         finally:
+            stream.close()
             self._streams.pop(stream.local_id, None)
 
     async def exec_raw(self, command: str, timeout: float = 12.0) -> bytes:

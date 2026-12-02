@@ -50,15 +50,22 @@ class AndroidTvAdbMediaPlayerControlsMixin:
         """Turn off the TV."""
         await self.coordinator.async_power_off()
 
+    async def _async_send_key_and_refresh(
+        self: AndroidTvAdbMediaPlayer, keycode: int, delay: float = 0.3
+    ) -> None:
+        """Send a keycode, pause briefly for Android state to settle, and refresh."""
+        await self.coordinator.async_send_key(keycode)
+        if delay > 0:
+            await asyncio.sleep(delay)
+        await self.coordinator.async_request_refresh()
+
     async def async_volume_up(self: AndroidTvAdbMediaPlayer) -> None:
         """Step volume up."""
-        await self.coordinator.async_send_key(KEY_VOLUME_UP)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_VOLUME_UP)
 
     async def async_volume_down(self: AndroidTvAdbMediaPlayer) -> None:
         """Step volume down."""
-        await self.coordinator.async_send_key(KEY_VOLUME_DOWN)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_VOLUME_DOWN)
 
     async def async_set_volume_level(self: AndroidTvAdbMediaPlayer, volume: float) -> None:
         """Set relative volume level (0.0 to 1.0)."""
@@ -70,33 +77,27 @@ class AndroidTvAdbMediaPlayerControlsMixin:
 
     async def async_media_play(self: AndroidTvAdbMediaPlayer) -> None:
         """Send play command."""
-        await self.coordinator.async_send_key(KEY_PLAY)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_PLAY)
 
     async def async_media_pause(self: AndroidTvAdbMediaPlayer) -> None:
         """Send pause command."""
-        await self.coordinator.async_send_key(KEY_PAUSE)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_PAUSE)
 
     async def async_media_play_pause(self: AndroidTvAdbMediaPlayer) -> None:
         """Send play/pause toggle."""
-        await self.coordinator.async_send_key(KEY_MEDIA_PLAY_PAUSE)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_MEDIA_PLAY_PAUSE)
 
     async def async_media_stop(self: AndroidTvAdbMediaPlayer) -> None:
         """Send media stop."""
-        await self.coordinator.async_send_key(KEY_MEDIA_STOP)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_MEDIA_STOP)
 
     async def async_media_next_track(self: AndroidTvAdbMediaPlayer) -> None:
         """Send next track."""
-        await self.coordinator.async_send_key(KEY_MEDIA_NEXT)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_MEDIA_NEXT)
 
     async def async_media_previous_track(self: AndroidTvAdbMediaPlayer) -> None:
         """Send previous track."""
-        await self.coordinator.async_send_key(KEY_MEDIA_PREVIOUS)
-        await self.coordinator.async_request_refresh()
+        await self._async_send_key_and_refresh(KEY_MEDIA_PREVIOUS)
 
     async def async_select_sound_mode(self: AndroidTvAdbMediaPlayer, sound_mode: str) -> None:
         """Select audio output mode or connect/disconnect a paired Bluetooth headphone."""

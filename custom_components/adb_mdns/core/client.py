@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import socket
 import ssl
 import time
 
@@ -89,6 +90,13 @@ class AndroidTvAdbClient:
                 raise AdbConnectionError(f"Failed to connect to {self.host}:{self.port}: {err}") from err
 
             try:
+                sock = self._writer.get_extra_info("socket")
+                if sock is not None:
+                    sock.setsockopt(socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1)
+            except (OSError, AttributeError):
+                pass
+
+            try:
                 # 1. Send plain initial CNXN packet
                 await self._send_packet(CNXN, A_VERSION, MAX_PAYLOAD, b"host::\x00")
                 # 2. Expect STLS packet
@@ -150,7 +158,7 @@ class AndroidTvAdbClient:
         self._writer = None
 
         for stream in list(self._streams.values()):
-            stream.close()
+            stream.close(AdbConnectionError("ADB client disconnected"))
         self._streams.clear()
 
     async def _send_packet(self, cmd: int, arg0: int, arg1: int, data: bytes = b"") -> None:
@@ -181,6 +189,7 @@ class AndroidTvAdbClient:
 
     async def _reader_loop(self) -> None:
         """Background pump reading ADB packets and routing them to streams."""
+        disconnect_error: Exception | None = None
         try:
             while self._connected and self._reader is not None:
                 header_bytes = await self._reader.readexactly(24)
@@ -223,10 +232,14 @@ class AndroidTvAdbClient:
             pass
         except Exception as err:
             _LOGGER.debug("Reader loop ended for %s:%s: %s", self.host, self.port, err)
+            disconnect_error = AdbConnectionError(f"ADB connection lost to {self.host}:{self.port}: {err}")
         finally:
             self._connected = False
+            err_for_remaining = disconnect_error or AdbConnectionError(
+                f"ADB connection closed for {self.host}:{self.port}"
+            )
             for s in list(self._streams.values()):
-                s.close()
+                s.close(err_for_remaining)
             self._streams.clear()
 
     async def _open_service_stream(self, destination: str, timeout: float = 12.0) -> _AdbStream:
@@ -235,7 +248,7 @@ class AndroidTvAdbClient:
             await self.connect()
 
         local_id = self._next_stream_id
-        self._next_stream_id += 1
+        self._next_stream_id = (self._next_stream_id % 0x7FFFFFFF) + 1
 
         stream = _AdbStream(local_id)
         self._streams[local_id] = stream
@@ -257,11 +270,16 @@ class AndroidTvAdbClient:
 
     async def _read_stream(self, stream: _AdbStream, timeout: float = 12.0) -> bytes:
         """Accumulate output from an opened stream until CLSE or done."""
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + timeout
         try:
             output = bytearray()
             while True:
                 try:
-                    chunk = await asyncio.wait_for(stream.queue.get(), timeout=timeout)
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        raise TimeoutError
+                    chunk = await asyncio.wait_for(stream.queue.get(), timeout=remaining)
                     if chunk is None:
                         # End of stream (CLSE received or stream closed)
                         break
@@ -275,6 +293,8 @@ class AndroidTvAdbClient:
                         except Exception:
                             pass
                     raise AdbTimeoutError("Timed out waiting for stream output") from err
+            if stream.error is not None:
+                raise stream.error
             return bytes(output)
         finally:
             stream.close()

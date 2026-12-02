@@ -9,7 +9,7 @@ import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
 from custom_components.adb_mdns.core.client import AndroidTvAdbClient
-from custom_components.adb_mdns.core.exceptions import AdbTimeoutError
+from custom_components.adb_mdns.core.exceptions import AdbConnectionError, AdbTimeoutError
 from custom_components.adb_mdns.core.protocol import CLSE, OKAY, WRTE, AdbMessage, encode_packet
 from custom_components.adb_mdns.core.stream import _AdbStream
 
@@ -165,6 +165,48 @@ async def test_connect_lock_serializes_concurrent_calls(adb_client):
 
 
     await adb_client.disconnect()
+
+
+@pytest.mark.asyncio
+async def test_read_stream_raises_on_unexpected_disconnect(adb_client):
+    """Test _read_stream raises AdbConnectionError when _reader_loop drops mid-stream."""
+    stream = _AdbStream(local_id=1)
+    stream.remote_id = 42
+    adb_client._streams[1] = stream
+    adb_client._connected = True
+
+    mock_reader = AsyncMock()
+    mock_reader.readexactly = AsyncMock(side_effect=ConnectionResetError("peer reset"))
+    adb_client._reader = mock_reader
+
+    reader_task = asyncio.create_task(adb_client._reader_loop())
+    with pytest.raises(AdbConnectionError):
+        await adb_client._read_stream(stream, timeout=2.0)
+    await reader_task
+    assert 1 not in adb_client._streams
+
+
+@pytest.mark.asyncio
+async def test_read_stream_enforces_total_deadline(adb_client):
+    """Test _read_stream enforces a total wall-clock deadline even when chunks trickle in."""
+    stream = _AdbStream(local_id=1)
+    stream.remote_id = 100
+    adb_client._streams[1] = stream
+
+    async def trickle_chunks() -> None:
+        for _ in range(10):
+            await asyncio.sleep(0.03)
+            if stream.done.is_set():
+                return
+            await stream.queue.put(b"x")
+
+    trickler = asyncio.create_task(trickle_chunks())
+    with patch.object(adb_client, "_send_packet", new_callable=AsyncMock) as mock_send:
+        with pytest.raises(AdbTimeoutError):
+            await adb_client._read_stream(stream, timeout=0.08)
+        mock_send.assert_awaited_once_with(CLSE, 1, 100, b"")
+    await trickler
+
 
 
 

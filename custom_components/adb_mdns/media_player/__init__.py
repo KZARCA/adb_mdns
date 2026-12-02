@@ -267,6 +267,7 @@ class AndroidTvAdbMediaPlayer(
             "bluetooth_audio_devices": bt_audio,
             "keyboard_active": self.coordinator.data.get("keyboard_active", False) if self.coordinator.data else False,
             "open_apps_count": self.coordinator.data.get("open_apps_count", 0) if self.coordinator.data else 0,
+            "media_session_state": self.coordinator.data.get("media_session_state") if self.coordinator.data else None,
         }
 
 

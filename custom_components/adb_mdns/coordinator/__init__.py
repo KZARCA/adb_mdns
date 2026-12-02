@@ -72,6 +72,11 @@ class AndroidTvAdbCoordinator(
         self.host = entry.data[CONF_HOST]
         self._browser: AsyncServiceBrowser | None = None
         self._initial_load_task: asyncio.Task[None] | None = None
+        self._health_task: asyncio.Task[Any] | None = None
+        self._apps_task: asyncio.Task[Any] | None = None
+        self._screencap_task: asyncio.Task[Any] | None = None
+        self._consecutive_timeouts: int = 0
+        self._last_props_attempt_time: float = 0.0
         self.max_volume: float = 15.0
         self.installed_apps: list[str] = []
         self.running_apps: list[str] = []

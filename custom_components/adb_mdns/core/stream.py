@@ -14,10 +14,12 @@ class _AdbStream:
         self.opened = asyncio.Event()
         self.done = asyncio.Event()
         self.queue: asyncio.Queue[bytes | None] = asyncio.Queue()
+        self.error: Exception | None = None
 
-    def close(self) -> None:
+    def close(self, error: Exception | None = None) -> None:
         """Mark stream as done and signal waiting readers immediately."""
         if not self.done.is_set():
+            self.error = error
             self.done.set()
             self.queue.put_nowait(None)
 

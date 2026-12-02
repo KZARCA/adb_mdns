@@ -130,10 +130,16 @@ def pick_media_session(sessions: list[MediaSession], foreground: str | None) -> 
     )
     if foreground:
         for session in sessions:
-            if session.package == foreground and session.active:
+            if session.package == foreground and session.active and session.is_playing:
+                return session
+        for session in sessions:
+            if session.package == foreground and session.active and session.state in active_states:
                 return session
         for session in sessions:
             if session.package == foreground and session.state in active_states:
+                return session
+        for session in sessions:
+            if session.package == foreground and session.active:
                 return session
     for session in sessions:
         if session.active and session.is_playing:

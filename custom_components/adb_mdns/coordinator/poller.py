@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import hashlib
 import logging
 import time
 from typing import TYPE_CHECKING, Any
@@ -84,9 +83,12 @@ class CoordinatorPollerMixin:
             except AdbAuthError as err:
                 raise ConfigEntryAuthFailed("Device rejected connection: pairing may have been revoked or expired") from err
 
-        # Deferred device properties check
+        # Deferred device properties check (rate-limited to avoid repeating on every poll)
         if not self.device_properties.get("sw_version") or not self.device_properties.get("model"):
-            await self.async_fetch_device_properties()
+            now_props = time.time()
+            if (now_props - self._last_props_attempt_time) >= 300.0:
+                self._last_props_attempt_time = now_props
+                await self.async_fetch_device_properties()
 
         data: dict[str, Any] = {
             "state": MediaPlayerState.OFF,
@@ -108,6 +110,7 @@ class CoordinatorPollerMixin:
             "media_position": None,
             "media_position_updated_at": None,
             "media_actions": 0,
+            "media_session_state": None,
             "audio_output": None,
             "temperature": None,
             "thermal_status": None,
@@ -134,7 +137,8 @@ class CoordinatorPollerMixin:
                 data["is_on"] = False
                 data["state"] = MediaPlayerState.OFF
                 self._last_state = MediaPlayerState.OFF
-                return data
+                self._consecutive_timeouts = 0
+                return self._merge_cached_telemetry(data)
 
             data["is_on"] = True
             data["state"] = MediaPlayerState.IDLE
@@ -157,6 +161,7 @@ class CoordinatorPollerMixin:
             self.active_media_session = chosen_session
 
             if chosen_session:
+                data["media_session_state"] = chosen_session.state
                 if chosen_session.state in (PLAYBACK_PLAYING, PLAYBACK_FAST_FORWARDING, PLAYBACK_REWINDING):
                     data["state"] = MediaPlayerState.PLAYING
                 elif chosen_session.state == PLAYBACK_PAUSED:
@@ -212,7 +217,7 @@ class CoordinatorPollerMixin:
             self.keyboard_active = data["keyboard_active"]
 
             now = time.time()
-            # 7. Slow-tier Telemetry poll (Health, recents, settings, inputs)
+            # 7. Slow-tier Telemetry poll (scheduled in background so fast poll stays sub-second)
             opts = getattr(self.entry, "options", {}) or {}
             raw_h = (
                 opts.get(CONF_HEALTH_INTERVAL, DEFAULT_HEALTH_INTERVAL)
@@ -224,33 +229,15 @@ class CoordinatorPollerMixin:
             except (ValueError, TypeError):
                 health_interval = float(DEFAULT_HEALTH_INTERVAL)
             if (now - self._last_health_time) >= health_interval:
-                await self._async_update_health()
+                self.async_schedule_health_update()
 
-            # Refresh data mapping from health state
-            if self.thermal_state:
-                data["temperature"] = self.thermal_state.max_temperature
-                data["thermal_status"] = self.thermal_state.status
-            if self.mem_info:
-                total_kb, avail_kb = self.mem_info
-                data["memory_available_mb"] = round(avail_kb / 1024, 1)
-                if total_kb > 0:
-                    data["memory_usage"] = round(100.0 * (total_kb - avail_kb) / total_kb, 1)
-            if self.storage_info:
-                avail_bytes, _ = self.storage_info
-                data["storage_available_mb"] = round(avail_bytes / (1024 * 1024), 1)
-            data["cpu_load"] = self.cpu_load
-            if self.bluetooth_info:
-                data["bluetooth_devices"] = self.bluetooth_info.get("devices", [])
-            data["running_apps"] = self.running_apps
-            data["open_apps_count"] = len(self.running_apps)
-            data["settings"] = self.settings
+            self._merge_cached_telemetry(data)
 
-            # 8. Installed apps refresh (every 10 minutes)
+            # 8. Installed apps refresh (every 10 minutes, background)
             if (not self.installed_apps or (now - self._last_installed_apps_time) >= 600.0) and data["is_on"]:
-                await self.async_refresh_installed_apps()
+                self.async_schedule_installed_apps_refresh()
 
-            # 9. Screencap (configured interval, 0 to disable)
-            opts = getattr(self.entry, "options", {}) or {}
+            # 9. Screencap (configured interval, 0 to disable, background)
             raw_sc = (
                 opts.get(CONF_SCREENCAP_INTERVAL, DEFAULT_SCREENCAP_INTERVAL)
                 if isinstance(opts, dict)
@@ -263,24 +250,29 @@ class CoordinatorPollerMixin:
             if screencap_interval > 0 and data["is_on"]:
                 app_changed = current_app != self._last_app
                 time_due = (now - self._last_screencap_time) >= float(screencap_interval)
-                if app_changed or time_due or not self._last_screencap_bytes:
-                    try:
-                        img_bytes = await self.async_screencap()
-                        if img_bytes and img_bytes.startswith(b"\x89PNG"):
-                            self._last_screencap_bytes = img_bytes
-                            self._last_screencap_hash = hashlib.sha256(img_bytes).hexdigest()[:16]
-                            self._last_screencap_time = now
-                            data["screencap_bytes"] = self._last_screencap_bytes
-                            data["screencap_hash"] = self._last_screencap_hash
-                    except Exception as err:
-                        _LOGGER.debug("Could not take screencap during poll: %s", err)
+                if app_changed or time_due:
+                    self.async_schedule_screencap()
 
             self._last_app = current_app
             self._last_state = data["state"]
+            self._consecutive_timeouts = 0
             return data
 
         except AdbTimeoutError as err:
-            _LOGGER.debug("Timeout polling Android TV status: %s", err)
+            self._consecutive_timeouts += 1
+            _LOGGER.debug(
+                "Timeout polling Android TV status (%d consecutive): %s",
+                self._consecutive_timeouts,
+                err,
+            )
+            if self._consecutive_timeouts >= 3:
+                _LOGGER.warning(
+                    "Disconnecting stale ADB session to %s after %d consecutive timeouts",
+                    self.host,
+                    self._consecutive_timeouts,
+                )
+                self._consecutive_timeouts = 0
+                await self.client.disconnect()
             raise UpdateFailed(f"Timeout communicating with {self.host}") from err
         except Exception as err:
             _LOGGER.debug("ADB error polling %s: %s", self.host, err)

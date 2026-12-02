@@ -104,7 +104,7 @@ class AndroidTvAdbOptionsFlowHandler(config_entries.OptionsFlow):
                 vol.Optional(
                     CONF_SCAN_INTERVAL,
                     default=options.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL),
-                ): vol.All(vol.Coerce(int), vol.Range(min=3, max=60)),
+                ): vol.All(vol.Coerce(int), vol.Range(min=1, max=60)),
                 vol.Optional(
                     CONF_HEALTH_INTERVAL,
                     default=options.get(CONF_HEALTH_INTERVAL, DEFAULT_HEALTH_INTERVAL),

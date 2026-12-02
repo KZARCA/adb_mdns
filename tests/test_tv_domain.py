@@ -355,4 +355,24 @@ def test_shell_commands_generation() -> None:
     assert volume_set(15) == "cmd media_session volume --stream 3 --set 15 2>/dev/null"
     assert volume_adjust("mute") == "cmd media_session volume --stream 3 --adj mute 2>/dev/null"
     assert "dumpsys power" in CMD_POLL_STATUS
+    assert "if [ -z \"$act\" ]; then echo '##WIN'; dumpsys window | grep -m1 mCurrentFocus; fi" in CMD_POLL_STATUS
     assert "stat -f -c '%a %b %S' /data" in build_health_command(include_inputs=True)
+
+
+def test_pick_media_session_prefers_playing_over_idle_active_same_app() -> None:
+    """Test pick_media_session prefers a playing foreground session over an idle active one."""
+    sample = (
+        "  package=com.google.android.youtube.tv\n"
+        "  active=true\n"
+        "  state=PlaybackState {state=0, position=0, speed=0.0, updated=0, actions=0}\n"
+        "  package=com.google.android.youtube.tv\n"
+        "  active=true\n"
+        "  state=PlaybackState {state=3, position=12000, speed=1.0, updated=100000, actions=517}\n"
+        "  metadata: size=2, description=Cinema Test, Creator\n"
+    )
+    sessions = parse_media_sessions(sample)
+    chosen = pick_media_session(sessions, "com.google.android.youtube.tv")
+    assert chosen is not None
+    assert chosen.state == 3
+    assert chosen.title == "Cinema Test"
+

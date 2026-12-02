@@ -43,9 +43,10 @@ def build_status_poll_command(is_tv: bool = True) -> str:
         _section("POWER", "dumpsys power | grep -E 'mWakefulness=|Display Power: state=|mScreenOn='"),
         _section(
             "ACT",
-            "dumpsys activity activities | grep -m2 -E 'mResumedActivity|topResumedActivity'",
+            "act=$(dumpsys activity activities | grep -m2 -E 'mResumedActivity|topResumedActivity'); "
+            'echo "$act"; '
+            'if [ -z "$act" ]; then echo \'##WIN\'; dumpsys window | grep -m1 mCurrentFocus; fi',
         ),
-        _section("WIN", "dumpsys window | grep -m1 mCurrentFocus"),
         _section(
             "MEDIA",
             "dumpsys media_session | grep -E '^[[:space:]]+(package|active)=|state=PlaybackState|metadata:'",

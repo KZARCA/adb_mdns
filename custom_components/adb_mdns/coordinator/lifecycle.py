@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import inspect
 import logging
 import time
+from collections.abc import Coroutine
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components import zeroconf
@@ -73,14 +75,10 @@ class CoordinatorLifecycleMixin:
             now = time.time()
             self._last_health_time = now
             self._last_screencap_time = now
-            if hasattr(self.entry, "async_create_background_task"):
-                self._initial_load_task = self.entry.async_create_background_task(
-                    self.hass,
-                    self._async_initial_background_load(),
-                    name=f"{self.entry.title}_initial_load",
-                )
-            else:
-                self._initial_load_task = self.hass.async_create_task(self._async_initial_background_load())
+            self._initial_load_task = self._spawn_background_task(
+                self._async_initial_background_load(),
+                f"{self.entry.title}_initial_load",
+            )
         except Exception as err:
             _LOGGER.debug("Initial setup connection deferred: %s", err)
 
@@ -108,15 +106,34 @@ class CoordinatorLifecycleMixin:
         except Exception as err:
             _LOGGER.debug("Could not attach zeroconf listener: %s", err)
 
+    def _spawn_background_task(
+        self: AndroidTvAdbCoordinator,
+        coro: Coroutine[Any, Any, Any],
+        name: str,
+    ) -> asyncio.Task[Any] | None:
+        """Spawn a tracked background task, closing unscheduled mock coroutines."""
+        if hasattr(self.entry, "async_create_background_task"):
+            task = self.entry.async_create_background_task(self.hass, coro, name=name)
+        elif hasattr(self.hass, "async_create_task"):
+            task = self.hass.async_create_task(coro)
+        else:
+            task = asyncio.create_task(coro, name=name)
+        if isinstance(task, asyncio.Task):
+            return task
+        coro.close()
+        return None
+
     async def async_unload(self: AndroidTvAdbCoordinator) -> None:
         """Cancel background tasks, browser, and disconnect client."""
-        if self._initial_load_task and not self._initial_load_task.done():
-            self._initial_load_task.cancel()
-            try:
-                await self._initial_load_task
-            except (asyncio.CancelledError, Exception):
-                pass
-            self._initial_load_task = None
+        for attr in ("_initial_load_task", "_health_task", "_apps_task", "_screencap_task"):
+            task = getattr(self, attr, None)
+            if task and not task.done():
+                task.cancel()
+                try:
+                    await task
+                except (asyncio.CancelledError, Exception):
+                    pass
+            setattr(self, attr, None)
 
         if self._browser:
             try:
@@ -125,6 +142,81 @@ class CoordinatorLifecycleMixin:
                 pass
             self._browser = None
         await self.client.disconnect()
+
+    def _merge_cached_telemetry(self: AndroidTvAdbCoordinator, data: dict[str, Any]) -> dict[str, Any]:
+        """Populate data dict with cached slow-tier telemetry and screencap fields."""
+        if self.thermal_state:
+            data["temperature"] = self.thermal_state.max_temperature
+            data["thermal_status"] = self.thermal_state.status
+        if self.mem_info:
+            total_kb, avail_kb = self.mem_info
+            data["memory_available_mb"] = round(avail_kb / 1024, 1)
+            if total_kb > 0:
+                data["memory_usage"] = round(100.0 * (total_kb - avail_kb) / total_kb, 1)
+        if self.storage_info:
+            avail_bytes, _ = self.storage_info
+            data["storage_available_mb"] = round(avail_bytes / (1024 * 1024), 1)
+        data["cpu_load"] = self.cpu_load
+        if self.bluetooth_info:
+            data["bluetooth_devices"] = self.bluetooth_info.get("devices", [])
+        data["running_apps"] = self.running_apps
+        data["open_apps_count"] = len(self.running_apps)
+        data["settings"] = self.settings
+        data["last_wake_reason"] = self.power_reasons.get("last_wake_reason")
+        data["last_sleep_reason"] = self.power_reasons.get("last_sleep_reason")
+        data["wake_locks"] = self.power_reasons.get("wake_locks", [])
+        data["screencap_bytes"] = self._last_screencap_bytes
+        data["screencap_hash"] = self._last_screencap_hash
+        return data
+
+    def async_schedule_health_update(self: AndroidTvAdbCoordinator) -> None:
+        """Schedule a single-flight background health telemetry poll."""
+        if self._health_task and not self._health_task.done():
+            return
+
+        async def _runner() -> None:
+            await self._async_update_health()
+            if self.data is not None:
+                self.async_set_updated_data(self._merge_cached_telemetry({**self.data}))
+
+        self._health_task = self._spawn_background_task(_runner(), f"{self.entry.title}_health")
+
+    def async_schedule_installed_apps_refresh(self: AndroidTvAdbCoordinator) -> None:
+        """Schedule a single-flight background installed apps refresh."""
+        if self._apps_task and not self._apps_task.done():
+            return
+        self._last_installed_apps_time = time.time()
+
+        async def _runner() -> None:
+            await self.async_refresh_installed_apps()
+
+        self._apps_task = self._spawn_background_task(_runner(), f"{self.entry.title}_apps")
+
+    def async_schedule_screencap(self: AndroidTvAdbCoordinator) -> None:
+        """Schedule a single-flight background screencap without blocking fast polls."""
+        if self._screencap_task and not self._screencap_task.done():
+            return
+        # Stamp attempt time immediately so DRM FLAG_SECURE failures do not retry every poll
+        self._last_screencap_time = time.time()
+
+        async def _runner() -> None:
+            try:
+                img_bytes = await self.async_screencap()
+                if img_bytes and img_bytes.startswith(b"\x89PNG"):
+                    self._last_screencap_bytes = img_bytes
+                    self._last_screencap_hash = hashlib.sha256(img_bytes).hexdigest()[:16]
+                    if self.data is not None:
+                        self.async_set_updated_data(
+                            {
+                                **self.data,
+                                "screencap_bytes": self._last_screencap_bytes,
+                                "screencap_hash": self._last_screencap_hash,
+                            }
+                        )
+            except Exception as err:
+                _LOGGER.debug("Could not take screencap in background: %s", err)
+
+        self._screencap_task = self._spawn_background_task(_runner(), f"{self.entry.title}_screencap")
 
     async def _async_update_health(self: AndroidTvAdbCoordinator) -> None:
         """Slow-tier telemetry and health poll."""
@@ -175,7 +267,7 @@ class CoordinatorLifecycleMixin:
             # TV Inputs
             if inp_str := sections.get("INPUTS"):
                 self.inputs = parse_tv_inputs(inp_str, with_cec=enable_cec)
-
-            self._last_health_time = time.time()
         except Exception as err:
             _LOGGER.debug("Health poll failed on %s: %s", self.host, err)
+        finally:
+            self._last_health_time = time.time()

@@ -4,6 +4,39 @@ All notable changes and user-facing improvements to the **ADB mDNS** integration
 
 ---
 
+## [1.0.2] - 2026-12-02 — ⚡ Sub-Second Polling, Zeroconf Discovery & Transport Reliability
+
+This release eliminates poll-latency bottlenecks for responsive cinema automations, adds native Zeroconf auto-discovery with reauth integration, and hardens ADB stream transport and MediaSession detection.
+
+### 🌟 What's New & Fixed
+
+- ⚡ **Fast Polling & Playback Reactivity (#2)**:
+  - **Eliminated Full-Timeout Stream Read Lag**: Updated `AndroidTvAdbClient._read_stream()` to finish immediately on sentinel/CLSE completion rather than waiting out the full command timeout (fixing ~22.5s poll durations).
+  - **Decoupled Slow-Tier Tasks**: Moved periodic health telemetry, installed-app refreshes, and screencap captures into single-flight background tasks so fast status polls stay sub-second.
+  - **DRM Screencap Retry Fix**: Stamped screencap attempt timestamps unconditionally and dropped empty-buffer retries, preventing `FLAG_SECURE` apps (Prime Video, Disney+, Netflix) from re-triggering `screencap -p` on every fast poll.
+  - **1-Second Minimum Poll Interval**: Lowered `scan_interval` minimum from `3s` to `1s` in **Configure → Polling** for snappier cinema light automations.
+  - **Conditional Window Dump**: Fast-poll shell command now runs `dumpsys window` only as a fallback when `dumpsys activity activities` returns empty.
+
+- 🎬 **MediaSession Accuracy & Controls**:
+  - **Multi-Session Shadowing Fix**: `pick_media_session()` now ranks foreground sessions by playback activity so an idle `active=true` control session on the same app no longer masks an active `PLAYING` session.
+  - **Post-Command Settle Delay**: Added a brief `0.3s` pause before refreshing after media playback and volume key commands so Home Assistant reflects the updated state on the first refresh.
+  - **Session State Attribute**: Exposed `media_session_state` in `media_player` `extra_state_attributes`.
+
+- 🔍 **Native Zeroconf Auto-Discovery & Stable Identity**:
+  - Added native Zeroconf discovery (`_adb-tls-connect._tcp.local.`) with automatic DHCP IP/port tracking and reauth flow integration (`ConfigEntryAuthFailed`).
+  - Decoupled entity `unique_id`s from host IP addresses with automatic registry migration.
+
+- 🛡️ **ADB Transport & Coordinator Resilience**:
+  - Added connection mutex (`_connect_lock`), TCP `SO_KEEPALIVE`, monotonic total stream read deadlines, and mid-stream `AdbConnectionError` propagation on unexpected disconnects.
+  - Automatically disconnects stale ADB sessions after 3 consecutive timeouts to trigger fresh mDNS port rediscovery.
+  - Preserved cached diagnostic telemetry when the TV is `OFF` (asleep) and rate-limited deferred device property fetches.
+  - Tracked and cleanly cancelled all background tasks on config entry unload.
+
+- 🧪 **Testing & CI**:
+  - Modernized CI workflows with `uv`, added coverage reporting, `codespell`, and unit tests covering entry lifecycle, stream multiplexing/timeouts, and poller resilience.
+
+---
+
 ## [1.0.1] - 2026-11-17 — 🎧 Bluetooth Sound Mode, Android 14 Playback & Standards Alignment
 
 This release brings Bluetooth headphone/speaker integration, comprehensive fixes for Android 14 Google TV playback state and volume parsing, and Home Assistant 2026 standards compliance.

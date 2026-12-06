@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from typing import Any
 
 from homeassistant.components.remote import RemoteEntity
@@ -71,8 +71,8 @@ class AndroidTvAdbRemote(AndroidTvAdbEntity, RemoteEntity):
     async def async_send_command(self, command: Iterable[str], **kwargs: Any) -> None:
         """Send a list of commands/keycodes to the TV."""
         opts = getattr(self.entry, "options", {}) or {}
-        raw_rep = opts.get(CONF_KEY_REPEAT, DEFAULT_KEY_REPEAT) if isinstance(opts, dict) else DEFAULT_KEY_REPEAT
-        raw_del = opts.get(CONF_KEY_DELAY, DEFAULT_KEY_DELAY) if isinstance(opts, dict) else DEFAULT_KEY_DELAY
+        raw_rep = opts.get(CONF_KEY_REPEAT, DEFAULT_KEY_REPEAT) if isinstance(opts, Mapping) else DEFAULT_KEY_REPEAT
+        raw_del = opts.get(CONF_KEY_DELAY, DEFAULT_KEY_DELAY) if isinstance(opts, Mapping) else DEFAULT_KEY_DELAY
         try:
             default_repeat = int(raw_rep)
         except (ValueError, TypeError):

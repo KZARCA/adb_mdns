@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.media_player import MediaPlayerState
@@ -221,7 +222,7 @@ class CoordinatorPollerMixin:
             opts = getattr(self.entry, "options", {}) or {}
             raw_h = (
                 opts.get(CONF_HEALTH_INTERVAL, DEFAULT_HEALTH_INTERVAL)
-                if isinstance(opts, dict)
+                if isinstance(opts, Mapping)
                 else DEFAULT_HEALTH_INTERVAL
             )
             try:
@@ -240,7 +241,7 @@ class CoordinatorPollerMixin:
             # 9. Screencap (configured interval, 0 to disable, background)
             raw_sc = (
                 opts.get(CONF_SCREENCAP_INTERVAL, DEFAULT_SCREENCAP_INTERVAL)
-                if isinstance(opts, dict)
+                if isinstance(opts, Mapping)
                 else DEFAULT_SCREENCAP_INTERVAL
             )
             try:

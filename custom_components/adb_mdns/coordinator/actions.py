@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.media_player import MediaPlayerState
@@ -132,7 +133,7 @@ class CoordinatorActionsMixin:
     async def async_launch_app(self: AndroidTvAdbCoordinator, package_or_name: str, url: str | None = None) -> None:
         """Launch an app package or deep link on the TV."""
         opts = getattr(self.entry, "options", {}) or {}
-        custom_apps = opts.get(CONF_APPS, {}) if isinstance(opts, dict) else {}
+        custom_apps = opts.get(CONF_APPS, {}) if isinstance(opts, Mapping) else {}
         pkg = resolve_app(package_or_name, self.installed_apps, custom_apps) or package_or_name
 
         # Optimistic update for immediate UI feedback

@@ -4,6 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import Mapping
+from datetime import timedelta
+from types import MappingProxyType
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
@@ -23,7 +26,7 @@ from custom_components.adb_mdns.options_flow import AndroidTvAdbOptionsFlowHandl
 from custom_components.adb_mdns.tv import ThermalState
 
 
-def _make_coord(options: dict | None = None) -> tuple[AndroidTvAdbCoordinator, MagicMock, MagicMock]:
+def _make_coord(options: Mapping | None = None) -> tuple[AndroidTvAdbCoordinator, MagicMock, MagicMock]:
     hass = MagicMock()
     hass.async_create_task = lambda coro: asyncio.create_task(coro)
     entry = MagicMock()
@@ -43,6 +46,14 @@ def _make_coord(options: dict | None = None) -> tuple[AndroidTvAdbCoordinator, M
     coord.device_properties = {"model": "Chromecast", "sw_version": "14"}
     coord.async_set_updated_data = MagicMock()
     return coord, entry, client
+
+
+def test_coordinator_uses_immutable_config_entry_options_for_scan_interval() -> None:
+    """The scan interval must be read from Home Assistant's immutable options mapping."""
+    options = MappingProxyType({CONF_SCAN_INTERVAL: 2})
+    coord, _entry, _client = _make_coord(options)
+
+    assert coord.update_interval == timedelta(seconds=2)
 
 
 @pytest.mark.anyio

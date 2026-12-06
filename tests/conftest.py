@@ -279,6 +279,7 @@ if "homeassistant" not in sys.modules:
             self.hass = hass
             self.logger = logger
             self.name = name
+            self.update_interval = update_interval
             self.data = None
 
         async def async_config_entry_first_refresh(self):

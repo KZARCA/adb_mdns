@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Mapping
 from typing import TYPE_CHECKING, Any
 
 from homeassistant.components.media_player import (
@@ -156,8 +157,8 @@ class AndroidTvAdbMediaPlayerControlsMixin:
         children = []
 
         opts = getattr(self.entry, "options", {}) or {}
-        exclude_unnamed = opts.get(CONF_EXCLUDE_UNNAMED_APPS, DEFAULT_EXCLUDE_UNNAMED_APPS) if isinstance(opts, dict) else DEFAULT_EXCLUDE_UNNAMED_APPS
-        custom_apps = opts.get(CONF_APPS, {}) if isinstance(opts, dict) else {}
+        exclude_unnamed = opts.get(CONF_EXCLUDE_UNNAMED_APPS, DEFAULT_EXCLUDE_UNNAMED_APPS) if isinstance(opts, Mapping) else DEFAULT_EXCLUDE_UNNAMED_APPS
+        custom_apps = opts.get(CONF_APPS, {}) if isinstance(opts, Mapping) else {}
 
         for pkg in sorted(installed):
             friendly_name = app_name(pkg, custom_apps)

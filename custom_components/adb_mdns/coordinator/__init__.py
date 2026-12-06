@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from datetime import timedelta
 from typing import Any
 
@@ -54,7 +55,7 @@ class AndroidTvAdbCoordinator(
     ) -> None:
         opts = getattr(entry, "options", {}) or {}
         raw_interval = (
-            opts.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL) if isinstance(opts, dict) else DEFAULT_SCAN_INTERVAL
+            opts.get(CONF_SCAN_INTERVAL, DEFAULT_SCAN_INTERVAL) if isinstance(opts, Mapping) else DEFAULT_SCAN_INTERVAL
         )
         try:
             scan_interval = float(raw_interval)
